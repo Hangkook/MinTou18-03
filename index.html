@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Starfall Heart</title>
+  <style>
+    html, body {
+      height: 100%;
+      padding: 0;
+      margin: 0;
+      background: #0a0015;
+      overflow: hidden;
+    }
+    canvas {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="starboard"></canvas>
+  <script>
+  (function() {
+    const canvas = document.getElementById('starboard');
+    const ctx = canvas.getContext('2d');
+
+    
+    const MESSAGE_LINE1 = " MinTou ♥ ";
+    const MESSAGE_LINE2 = " 加油 ♥";
+    // =============================================
+
+    function resize() {
+      canvas.width = canvas.clientWidth;
+      canvas.height = canvas.clientHeight;
+    }
+    window.onresize = resize;
+    resize();
+
+    /* ===== Heart shape math ===== */
+    function heartX(t) {
+      return 16 * Math.pow(Math.sin(t), 3);
+    }
+    function heartY(t) {
+      return -(13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t));
+    }
+
+    /* ===== Text → star positions ===== */
+    function textToPoints(line1, line2, centerX, centerY, areaW, areaH) {
+      const off = document.createElement('canvas');
+      const oc = off.getContext('2d');
+      const W = 800, H = 400;
+      off.width = W; off.height = H;
+
+      oc.fillStyle = '#000';
+      oc.fillRect(0, 0, W, H);
+      oc.fillStyle = '#fff';
+      oc.textAlign = 'center';
+      oc.textBaseline = 'middle';
+
+      const fs1 = Math.floor(W * 0.13);
+      const fs2 = Math.floor(W * 0.11);
+      const gap = fs1 * 0.35;
+
+      oc.font = `bold ${fs1}px "Georgia", "Palatino", serif`;
+      oc.fillText(line1, W/2, H/2 - fs1*0.35 - gap);
+
+      oc.font = `bold ${fs2}px "Georgia", "Palatino", serif`;
+      oc.fillText(line2, W/2, H/2 + fs2*0.45 + gap);
+
+      const imgData = oc.getImageData(0, 0, W, H).data;
+      const pts = [];
+      const step = 3;
+
+      for (let y = 0; y < H; y += step) {
+        for (let x = 0; x < W; x += step) {
+          if (imgData[(y * W + x) * 4] > 128) {
+            pts.push({
+              x: centerX + (x - W/2) * (areaW / W),
+              y: centerY + (y - H/2) * (areaH / H)
+            });
+          }
+        }
+      }
+      return pts;
+    }
+
+    /* ===== Generate all target positions ===== */
+    const heartPoints = [];
+    const textPoints = [];
+    const NUM_HEART_OUTLINE = 220;
+
+    function generateAllPoints() {
+      heartPoints.length = 0;
+      textPoints.length = 0;
+      const scale = Math.min(canvas.width, canvas.height) * 0.018;
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2 - 20;
+
+      // Outer edge
+      for (let i = 0; i < NUM_HEART_OUTLINE; i++) {
+        const t = -Math.PI + (2 * Math.PI * i) / NUM_HEART_OUTLINE;
+        heartPoints.push({ x: cx + heartX(t) * scale, y: cy + heartY(t) * scale });
+      }
+      // Inner edge ring
+      for (let i = 0; i < 160; i++) {
+        const t = -Math.PI + (2 * Math.PI * i) / 160;
+        const r = 0.92 + Math.random() * 0.06;
+        heartPoints.push({ x: cx + heartX(t) * scale * r, y: cy + heartY(t) * scale * r });
+      }
+      // Fill inside
+      for (let i = 0; i < 280; i++) {
+        const t = Math.random() * 2 * Math.PI - Math.PI;
+        const r = Math.pow(Math.random(), 0.6) * 0.9;
+        heartPoints.push({ x: cx + heartX(t) * scale * r, y: cy + heartY(t) * scale * r });
+      }
+
+      // Text inside heart
+      const areaW = scale * 22;
+      const areaH = scale * 16;
+      const raw = textToPoints(MESSAGE_LINE1, MESSAGE_LINE2, cx, cy + scale * 2, areaW, areaH);
+      for (const p of raw) textPoints.push(p);
+    }
+    generateAllPoints();
+
+    /* ===== Falling star (background rain) ===== */
+    class FallingStar {
+      constructor() { this.reset(true); }
+      reset(randomY = false) {
+        this.x = Math.random() * canvas.width;
+        this.y = randomY ? Math.random() * -canvas.height : -Math.random() * 100 - 10;
+        this.speed = 100 + Math.random() * 250;
+        this.size = 1 + Math.random() * 2.5;
+        this.alpha = 0.3 + Math.random() * 0.7;
+        this.tailLength = 15 + Math.random() * 40;
+        this.drift = (Math.random() - 0.5) * 30;
+        const hue = 200 + Math.random() * 60;
+        this.color = `hsl(${hue}, ${10 + Math.random()*30|0}%, ${80 + Math.random()*20|0}%)`;
+      }
+      update(dt) {
+        this.x += this.drift * dt;
+        this.y += this.speed * dt;
+        if (this.y > canvas.height + 50) this.reset();
+      }
+      draw(ctx) {
+        ctx.save();
+        ctx.globalAlpha = this.alpha;
+        const g = ctx.createLinearGradient(
+          this.x - this.drift*0.1, this.y - this.tailLength, this.x, this.y
+        );
+        g.addColorStop(0, 'transparent');
+        g.addColorStop(1, this.color);
+        ctx.strokeStyle = g;
+        ctx.lineWidth = this.size * 0.7;
+        ctx.beginPath();
+        ctx.moveTo(this.x - this.drift*0.1, this.y - this.tailLength);
+        ctx.lineTo(this.x, this.y);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI*2);
+        ctx.fillStyle = this.color;
+        ctx.shadowColor = '#fff';
+        ctx.shadowBlur = 8;
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    /* ===== Targeted star (heart & text) ===== */
+    class TargetStar {
+      constructor(target, delay, opts = {}) {
+        this.target = target;
+        this.delay = delay;
+        this.arrived = false;
+        this.arriveTime = 0;
+        this.alpha = 0;
+        this.size = opts.size ?? (0.4 + Math.random() * 0.9);
+        this.twinkleSpeed = 2 + Math.random() * 4;
+        this.twinklePhase = Math.random() * Math.PI * 2;
+        this.x = Math.random() * canvas.width;
+        this.y = -Math.random() * 300 - 50;
+        this.speed = opts.speed ?? (150 + Math.random() * 200);
+        this.tailLength = opts.tailLength ?? (10 + Math.random() * 18);
+        this.glowBlur = opts.glowBlur ?? 6;
+        this.started = false;
+        const defaultColors = [
+          '#ffb7d5','#ff8fb1','#ffd4e8','#ffe0bd',
+          '#ffc1cc','#ffabc7','#fff0f5','#ffa6c9','#ff69b4','#ffb6c1'
+        ];
+        const palette = opts.colors || defaultColors;
+        this.color = palette[Math.floor(Math.random() * palette.length)];
+      }
+      update(dt, elapsed) {
+        if (elapsed < this.delay) return;
+        this.started = true;
+        if (!this.arrived) {
+          const dx = this.target.x - this.x;
+          const dy = this.target.y - this.y;
+          const dist = Math.sqrt(dx*dx + dy*dy);
+          if (dist < 2) {
+            this.arrived = true;
+            this.arriveTime = elapsed;
+            this.x = this.target.x;
+            this.y = this.target.y;
+          } else {
+            const spd = Math.min(this.speed, dist / dt);
+            this.x += (dx/dist) * spd * dt;
+            this.y += (dy/dist) * spd * dt;
+          }
+          this.alpha = Math.min(1, this.alpha + dt * 3);
+        } else {
+          const t = elapsed - this.arriveTime;
+          this.alpha = 0.5 + 0.5 * Math.sin(this.twinklePhase + t * this.twinkleSpeed);
+        }
+      }
+      draw(ctx, elapsed) {
+        if (!this.started) return;
+        ctx.save();
+        ctx.globalAlpha = this.alpha;
+
+        if (!this.arrived) {
+          const dx = this.target.x - this.x;
+          const dy = this.target.y - this.y;
+          const d = Math.sqrt(dx*dx + dy*dy) || 1;
+          const tx = this.x - (dx/d)*this.tailLength;
+          const ty = this.y - (dy/d)*this.tailLength;
+          const g = ctx.createLinearGradient(tx, ty, this.x, this.y);
+          g.addColorStop(0, 'transparent');
+          g.addColorStop(1, this.color);
+          ctx.strokeStyle = g;
+          ctx.lineWidth = this.size * 0.6;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(this.x, this.y);
+          ctx.stroke();
+        }
+
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI*2);
+        ctx.fillStyle = this.color;
+        ctx.shadowColor = this.color;
+        ctx.shadowBlur = this.arrived
+          ? this.glowBlur + 4 * Math.sin(this.twinklePhase + elapsed * this.twinkleSpeed)
+          : 4;
+        ctx.fill();
+
+        if (this.arrived) {
+          const sp = 0.5 + 0.5 * Math.sin(this.twinklePhase + elapsed * this.twinkleSpeed);
+          const sL = this.size * 1.5 * sp + 1;
+          ctx.globalAlpha = this.alpha * sp * 0.5;
+          ctx.strokeStyle = this.color;
+          ctx.lineWidth = 0.4;
+          ctx.beginPath();
+          ctx.moveTo(this.x - sL, this.y);
+          ctx.lineTo(this.x + sL, this.y);
+          ctx.moveTo(this.x, this.y - sL);
+          ctx.lineTo(this.x, this.y + sL);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    /* ===== Background twinkling stars ===== */
+    const bgStars = [];
+    function initBgStars() {
+      bgStars.length = 0;
+      for (let i = 0; i < 200; i++) {
+        bgStars.push({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          size: 0.3 + Math.random() * 1.2,
+          alpha: 0.2 + Math.random() * 0.5,
+          speed: 0.5 + Math.random() * 2,
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+    }
+    initBgStars();
+
+    function drawBgStars(t) {
+      for (const s of bgStars) {
+        ctx.globalAlpha = s.alpha * (0.5 + 0.5 * Math.sin(s.phase + t * s.speed));
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.size, 0, Math.PI*2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    /* ===== Create star instances ===== */
+    const fallingStars = [];
+    for (let i = 0; i < 80; i++) fallingStars.push(new FallingStar());
+
+    // Heart stars: arrive in 0.3s – 5.8s
+    const heartStars = [];
+    for (let i = 0; i < heartPoints.length; i++) {
+      heartStars.push(new TargetStar(heartPoints[i], 0.3 + Math.random() * 5.5));
+    }
+
+    // Text stars: start arriving ~8s (after heart is mostly formed)
+    const TEXT_DELAY_BASE = 8;
+    const textStars = [];
+    const textPalette = ['#ffffff','#ffe4f0','#ffd6eb','#fff0f7','#ffc8e0','#ffe0ef'];
+    for (let i = 0; i < textPoints.length; i++) {
+      textStars.push(new TargetStar(textPoints[i], TEXT_DELAY_BASE + Math.random() * 3.5, {
+        size: 0.3 + Math.random() * 0.5,
+        speed: 200 + Math.random() * 280,
+        tailLength: 6 + Math.random() * 12,
+        glowBlur: 5,
+        colors: textPalette
+      }));
+    }
+
+    /* ===== Heart glow ===== */
+    function drawHeartGlow() {
+      const arrived = heartStars.filter(s => s.arrived).length;
+      const ratio = arrived / heartStars.length;
+      if (ratio < 0.05) return;
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2 - 20;
+      const r = Math.min(canvas.width, canvas.height) * 0.3;
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, `rgba(255,100,150,${0.08*ratio})`);
+      g.addColorStop(0.5, `rgba(255,80,130,${0.03*ratio})`);
+      g.addColorStop(1, 'transparent');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    /* ===== Render loop ===== */
+    let lastTime = null, elapsed = 0;
+
+    function render(timestamp) {
+      requestAnimationFrame(render);
+      const now = timestamp / 1000;
+      const dt = lastTime ? Math.min(now - lastTime, 0.05) : 0.016;
+      lastTime = now;
+      elapsed += dt;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Sky gradient
+      const bg = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      bg.addColorStop(0, '#05000a');
+      bg.addColorStop(0.5, '#0a0018');
+      bg.addColorStop(1, '#0f0020');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      drawBgStars(elapsed);
+      drawHeartGlow();
+
+      for (const s of fallingStars) { s.update(dt); s.draw(ctx); }
+      for (const s of heartStars)   { s.update(dt, elapsed); s.draw(ctx, elapsed); }
+      for (const s of textStars)    { s.update(dt, elapsed); s.draw(ctx, elapsed); }
+    }
+
+    // Resize handler
+    window.addEventListener('resize', () => {
+      resize();
+      generateAllPoints();
+      initBgStars();
+      heartStars.forEach((s,i) => { if (heartPoints[i]) s.target = heartPoints[i]; });
+      textStars.forEach((s,i)  => { if (textPoints[i])  s.target = textPoints[i]; });
+    });
+
+    requestAnimationFrame(render);
+  })();
+  </script>
+</body>
+</html>
